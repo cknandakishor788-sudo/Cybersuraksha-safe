@@ -1,0 +1,6 @@
+{
+  "name": "Cyber Suraksha",
+  "description": "AI-powered cyber crime detection, multi-engine threat analysis, and digital safety awareness platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
