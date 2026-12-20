@@ -3,7 +3,9 @@ import { env } from '../config/env';
 import { ServiceReport } from '../../src/types/cyber';
 
 export interface UrlReputationResult {
-  scoreContribution: number;
+  confirmedMalicious: boolean;
+  confirmedThreatName?: string;
+  hasSuspiciousIndicator: boolean;
   warningSigns: string[];
   report: ServiceReport;
 }
@@ -13,24 +15,21 @@ export function isPrivateOrReservedIp(ip: string): boolean {
     const parts = ip.split('.').map(Number);
     if (parts.length !== 4) return true;
     const [a, b] = parts;
-    if (a === 10) return true; // 10.0.0.0/8
-    if (a === 127) return true; // 127.0.0.0/8
-    if (a === 0) return true; // 0.0.0.0/8
-    if (a === 169 && b === 254) return true; // 169.254.0.0/16
-    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a === 192 && b === 168) return true; // 192.168.0.0/16
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-    if (a >= 224) return true; // Multicast / reserved
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // Unique local
-    if (lower.startsWith('fe80')) return true; // Link-local
+    if (lower === '::1' || lower === '::' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80')) {
+      return true;
+    }
     if (lower.startsWith('::ffff:')) {
-      const mappedV4 = lower.replace('::ffff:', '');
-      return isPrivateOrReservedIp(mappedV4);
+      return isPrivateOrReservedIp(lower.replace('::ffff:', ''));
     }
     return false;
   }
@@ -76,17 +75,18 @@ export async function checkUrlReputation(urls: string[]): Promise<UrlReputationR
   const start = Date.now();
   if (urls.length === 0) {
     return {
-      scoreContribution: 0,
+      confirmedMalicious: false,
+      hasSuspiciousIndicator: false,
       warningSigns: [],
       report: {
         id: 'url_reputation',
-        name: 'URL Reputation Check',
+        name: 'Google Safe Browsing API',
         category: 'url_reputation',
         status: 'skipped',
         sourceType: 'external_api',
         latencyMs: Date.now() - start,
-        summary: 'No clickable URLs were submitted or detected in the content.',
-        findings: ['Submit a web link or a message containing a URL to run external URL reputation checks.'],
+        summary: 'No clickable URLs detected in this submission.',
+        findings: ['Submit a website link or message containing a URL to query Google Safe Browsing.'],
       },
     };
   }
@@ -94,24 +94,23 @@ export async function checkUrlReputation(urls: string[]): Promise<UrlReputationR
   const safeUrls: string[] = [];
   for (const u of urls) {
     const v = validateExternalUrl(u);
-    if (v.valid && v.normalizedUrl) {
-      safeUrls.push(v.normalizedUrl);
-    }
+    if (v.valid && v.normalizedUrl) safeUrls.push(v.normalizedUrl);
   }
 
   if (safeUrls.length === 0) {
     return {
-      scoreContribution: 25,
+      confirmedMalicious: false,
+      hasSuspiciousIndicator: true,
       warningSigns: ['Submitted URL uses a blocked, private, or malformed destination'],
       report: {
         id: 'url_reputation',
-        name: 'URL Reputation Check',
+        name: 'Google Safe Browsing API',
         category: 'url_reputation',
         status: 'error',
         sourceType: 'local_engine',
         latencyMs: Date.now() - start,
-        summary: 'Submitted URL failed safety validation (blocked private/local or invalid scheme).',
-        findings: ['Private network addresses and non-HTTP schemes are rejected to protect platform security.'],
+        summary: 'Submitted URL failed safety validation (private/local or invalid scheme).',
+        findings: ['Private network addresses and non-HTTP schemes are rejected.'],
         errorMessage: 'URL rejected by safety policy',
       },
     };
@@ -119,19 +118,19 @@ export async function checkUrlReputation(urls: string[]): Promise<UrlReputationR
 
   if (!env.safeBrowsingApiKey) {
     return {
-      scoreContribution: 0,
+      confirmedMalicious: false,
+      hasSuspiciousIndicator: false,
       warningSigns: [],
       report: {
         id: 'url_reputation',
-        name: 'Google Safe Browsing Reputation',
+        name: 'Google Safe Browsing API',
         category: 'url_reputation',
         status: 'unavailable',
         sourceType: 'external_api',
         latencyMs: Date.now() - start,
-        summary: 'Google Safe Browsing API is not configured on this server; external blocklist lookup did not run.',
+        summary: 'Google Safe Browsing API key is not configured on the server.',
         findings: [
-          `Prepared ${safeUrls.length} validated URL(s) safely without fetching them directly.`,
-          'Configure GOOGLE_SAFE_BROWSING_API_KEY in server environment variables to enable live Safe Browsing lookups.',
+          'Configure GOOGLE_SAFE_BROWSING_API_KEY in server secrets to enable live Safe Browsing lookups.',
         ],
         errorMessage: 'GOOGLE_SAFE_BROWSING_API_KEY not configured',
       },
@@ -140,7 +139,7 @@ export async function checkUrlReputation(urls: string[]): Promise<UrlReputationR
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
+    const timer = setTimeout(() => controller.abort(), 5000);
 
     const endpoint = `https://safebrowsing.googleapis.com/v4/threatMatches:find?key=${encodeURIComponent(
       env.safeBrowsingApiKey
@@ -171,53 +170,54 @@ export async function checkUrlReputation(urls: string[]): Promise<UrlReputationR
 
     const matches = data.matches || [];
     if (matches.length > 0) {
-      const threatDescriptions = matches.map((m) => `${m.threatType} flagged on ${m.threat.url}`);
+      const threatLabel = matches[0].threatType.replace(/_/g, ' ');
       return {
-        scoreContribution: 85,
-        warningSigns: ['Flagged by Google Safe Browsing threat feed'],
+        confirmedMalicious: true,
+        confirmedThreatName: `Google Safe Browsing: ${threatLabel}`,
+        hasSuspiciousIndicator: true,
+        warningSigns: [`Confirmed malicious match (${threatLabel}) in Google Safe Browsing`],
         report: {
           id: 'url_reputation',
-          name: 'Google Safe Browsing Reputation',
+          name: 'Google Safe Browsing API',
           category: 'url_reputation',
           status: 'completed',
           sourceType: 'external_api',
           latencyMs: Date.now() - start,
-          summary: `Google Safe Browsing flagged ${matches.length} threat match(es).`,
-          findings: threatDescriptions,
+          summary: `DANGEROUS: Flagged ${matches.length} confirmed threat match(es) (${threatLabel}).`,
+          findings: matches.map((m) => `${m.threatType.replace(/_/g, ' ')} flagged on ${m.threat.url}`),
         },
       };
     }
 
     return {
-      scoreContribution: 0,
+      confirmedMalicious: false,
+      hasSuspiciousIndicator: false,
       warningSigns: [],
       report: {
         id: 'url_reputation',
-        name: 'Google Safe Browsing Reputation',
+        name: 'Google Safe Browsing API',
         category: 'url_reputation',
         status: 'completed',
         sourceType: 'external_api',
         latencyMs: Date.now() - start,
-        summary: 'No matches found in Google Safe Browsing at scan time (note: brand-new phishing links may not yet be listed).',
-        findings: [
-          `Checked ${safeUrls.length} URL(s) via Google Safe Browsing v4.`,
-          'A clean lookup alone does not guarantee safety for newly created scam sites.',
-        ],
+        summary: 'No known threats found in Google Safe Browsing.',
+        findings: [`Checked ${safeUrls.length} URL(s) via Google Safe Browsing v4 without matches.`],
       },
     };
   } catch (err) {
     return {
-      scoreContribution: 0,
+      confirmedMalicious: false,
+      hasSuspiciousIndicator: false,
       warningSigns: [],
       report: {
         id: 'url_reputation',
-        name: 'Google Safe Browsing Reputation',
+        name: 'Google Safe Browsing API',
         category: 'url_reputation',
         status: 'error',
         sourceType: 'external_api',
         latencyMs: Date.now() - start,
-        summary: 'Google Safe Browsing lookup failed or timed out.',
-        findings: ['External reputation API did not respond in time; check local rule and AI indicators.'],
+        summary: 'Google Safe Browsing API request timed out or failed.',
+        findings: ['Could not verify URL against Google Safe Browsing at this time.'],
         errorMessage: (err as Error).message,
       },
     };

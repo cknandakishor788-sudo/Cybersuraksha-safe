@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import {
   InputMethod,
-  RiskLevel,
   ServiceReport,
   ThreatAnalysisReport,
+  ThreatStatus,
 } from '../../src/types/cyber';
 import { RuleDetectionResult } from './ruleDetectionService';
 import { AiAnalysisOutput } from './aiAnalysisService';
@@ -15,7 +15,7 @@ const DEFAULT_SAFETY_ACTIONS = [
   'Never share your OTP, UPI PIN, ATM PIN, CVV, or banking password with anyone.',
   'Do not transfer money or pay any registration/processing fee to receive a prize, refund, or job.',
   'Verify any claim directly through the organization’s official app, website, or customer care number.',
-  'If you lost money or suspect active cyber fraud in India, call helpline 1930 immediately and report on https://cybercrime.gov.in/.',
+  'If you lost money or suspect cyber fraud in India, dial 1930 immediately and report on https://cybercrime.gov.in/.',
 ];
 
 export function buildFinalRiskReport(params: {
@@ -23,6 +23,7 @@ export function buildFinalRiskReport(params: {
   categoryName: string;
   inputMethod: InputMethod;
   submittedPreview: string;
+  submittedUrl?: string;
   extractedText?: string;
   ocrEngineUsed?: string;
   ocrReport?: ServiceReport;
@@ -38,38 +39,103 @@ export function buildFinalRiskReport(params: {
   services.push(params.intelResult.report);
   services.push(params.ruleResult.report);
 
-  const ruleScore = params.ruleResult.scoreContribution;
-  const aiScore = params.aiResult.available ? params.aiResult.scamLikelihoodScore : null;
-  const externalMax = Math.max(params.urlResult.scoreContribution, params.intelResult.scoreContribution);
+  const safeBrowsingCompleted = params.urlResult.report.status === 'completed';
+  const virusTotalCompleted = params.intelResult.report.status === 'completed';
+  const aiCompleted = params.aiResult.available;
+  const hasUrlToCheck = Boolean(params.submittedUrl) || params.ruleResult.extractedUrls.length > 0;
+  const hasReadableContent =
+    (params.extractedText || params.submittedPreview).trim().length >= 5 &&
+    !(params.inputMethod === 'screenshot' && !params.extractedText && !aiCompleted);
 
-  let combinedScore = 0;
-  if (aiScore !== null) {
-    combinedScore = Math.round(ruleScore * 0.45 + aiScore * 0.55);
+  const confirmedMalicious =
+    params.urlResult.confirmedMalicious || params.intelResult.confirmedMalicious;
+  const anyThreatIndicator =
+    params.urlResult.hasSuspiciousIndicator ||
+    params.intelResult.hasSuspiciousIndicator ||
+    params.ruleResult.hasThreatIndicator ||
+    params.aiResult.verdict === 'WARNING' ||
+    params.aiResult.verdict === 'DANGEROUS';
+
+  let status: ThreatStatus;
+  let threatName: string;
+  let detectionReason: string;
+  let primarySafetyAction: string;
+  let inconclusiveReason: string | undefined;
+
+  if (confirmedMalicious) {
+    // Immediate DANGEROUS if any reliable external security source confirms malicious threat
+    status = 'DANGEROUS';
+    threatName =
+      params.urlResult.confirmedThreatName ||
+      params.intelResult.confirmedThreatName ||
+      'Confirmed Malicious Threat';
+    detectionReason =
+      'A reliable security reputation service confirmed this link or domain as malicious.';
+    primarySafetyAction =
+      'Do not open this link, enter any details, or download anything from it.';
+  } else if (params.aiResult.verdict === 'DANGEROUS' || params.ruleResult.isSeverePattern) {
+    status = 'DANGEROUS';
+    threatName =
+      (params.aiResult.available && params.aiResult.threatName) ||
+      params.ruleResult.detectedScamTypes[0] ||
+      'High-Severity Cyber Threat';
+    detectionReason =
+      (params.aiResult.available && params.aiResult.plainExplanation) ||
+      params.ruleResult.warningSigns[0] ||
+      'Strong fraud, credential-theft, or phishing indicators were detected.';
+    primarySafetyAction =
+      'Do not click links, share OTP/PIN, or transfer money. Block the sender immediately.';
+  } else if (anyThreatIndicator) {
+    // Even a small detected threat indicator MUST trigger at least WARNING (never SAFE)
+    status = 'WARNING';
+    threatName =
+      params.ruleResult.detectedScamTypes[0] ||
+      (params.aiResult.available && params.aiResult.verdict !== 'SAFE'
+        ? params.aiResult.threatName
+        : 'Suspicious Indicators Detected');
+    detectionReason =
+      params.aiResult.plainExplanation && params.aiResult.verdict !== 'SAFE'
+        ? params.aiResult.plainExplanation
+        : params.ruleResult.warningSigns[0] ||
+          params.intelResult.warningSigns[0] ||
+          'Suspicious indicators were found in the submitted content.';
+    primarySafetyAction =
+      'Pause and verify independently through an official app or website before taking action.';
+  } else if (!hasReadableContent && !params.submittedUrl) {
+    status = 'INCONCLUSIVE';
+    threatName = 'Insufficient Content';
+    inconclusiveReason =
+      'Not enough readable text could be extracted, and visual AI verification was unavailable.';
+    detectionReason = inconclusiveReason;
+    primarySafetyAction = 'Upload a clearer image or paste the suspicious text directly and try again.';
+  } else if (hasUrlToCheck && !safeBrowsingCompleted && !virusTotalCompleted) {
+    // Never classify unverified URLs as SAFE if neither Safe Browsing nor VirusTotal completed
+    status = 'INCONCLUSIVE';
+    threatName = 'Verification Incomplete';
+    inconclusiveReason =
+      'Google Safe Browsing and VirusTotal could not complete the scan (API keys unset or unreachable). Cannot mark this link as SAFE.';
+    detectionReason = inconclusiveReason;
+    primarySafetyAction = 'Do not open unverified links. Try again later or verify via SafeLink AI.';
+  } else if ((params.inputMethod === 'text' || params.inputMethod === 'screenshot') && !aiCompleted) {
+    status = 'INCONCLUSIVE';
+    threatName = 'AI Scan Incomplete';
+    inconclusiveReason =
+      'AI threat analysis could not finish or is unavailable. Local rules saw no known pattern, so this result is INCONCLUSIVE instead of SAFE.';
+    detectionReason = inconclusiveReason;
+    primarySafetyAction = 'Please try again shortly and stay cautious with unexpected messages.';
   } else {
-    combinedScore = ruleScore;
+    status = 'SAFE';
+    threatName = 'No Known Threat Detected';
+    detectionReason =
+      params.aiResult.plainExplanation ||
+      'No known threats or suspicious indicators were detected by the completed security checks.';
+    primarySafetyAction =
+      'Stay alert: even when no known threats are found, never share OTPs or banking PINs.';
   }
-  if (externalMax > combinedScore) {
-    combinedScore = Math.round(combinedScore * 0.4 + externalMax * 0.6);
-  }
-  combinedScore = Math.max(0, Math.min(100, combinedScore));
 
-  const hasEnoughContent =
-    (params.extractedText || params.submittedPreview).trim().length >= 8 &&
-    !(params.ocrReport && params.ocrReport.status !== 'completed' && !params.extractedText);
-
-  let overallRiskLevel: RiskLevel;
-  if (!hasEnoughContent) {
-    overallRiskLevel = 'INCONCLUSIVE';
-    combinedScore = 0;
-  } else if (combinedScore >= 65) {
-    overallRiskLevel = 'HIGH RISK';
-  } else if (combinedScore >= 30) {
-    overallRiskLevel = 'MEDIUM RISK';
-  } else if (!params.aiResult.available && params.inputMethod === 'url' && params.urlResult.report.status !== 'completed') {
-    overallRiskLevel = 'INCONCLUSIVE';
-  } else {
-    overallRiskLevel = 'LOW RISK';
-  }
+  const detectedScamTypes = Array.from(
+    new Set([...params.ruleResult.detectedScamTypes, ...params.aiResult.detectedScamTypes])
+  );
 
   const warningSigns = Array.from(
     new Set([
@@ -87,39 +153,26 @@ export function buildFinalRiskReport(params: {
     ])
   );
 
-  let summaryExplanation = '';
-  if (!hasEnoughContent) {
-    summaryExplanation =
-      'Insufficient readable text was available to complete a reliable threat assessment. Try pasting the suspicious text directly or uploading a sharper screenshot.';
-  } else if (params.aiResult.available && params.aiResult.plainExplanation) {
-    summaryExplanation = params.aiResult.plainExplanation;
-  } else if (overallRiskLevel === 'HIGH RISK') {
-    summaryExplanation =
-      'Multiple cybersecurity rule checks flagged strong fraud patterns such as credential requests, urgent threats, upfront fees, or suspicious link structures.';
-  } else if (overallRiskLevel === 'MEDIUM RISK') {
-    summaryExplanation =
-      'Some warning indicators were detected. Treat this content cautiously and verify the sender through official channels before taking any action.';
-  } else if (overallRiskLevel === 'INCONCLUSIVE') {
-    summaryExplanation =
-      'External URL reputation services were unavailable and automated rules could not definitively verify this target. Verify the domain independently before trusting it.';
-  } else {
-    summaryExplanation =
-      'Automated checks did not detect common scam indicators, though clean automated checks never guarantee complete safety. Always verify unexpected requests independently.';
-  }
+  const unverifiedWebsiteWarning = hasUrlToCheck
+    ? 'Do not visit unverified websites directly. Always confirm the official domain spelling before entering any information.'
+    : undefined;
 
   const whatToAvoid =
     params.aiResult.whatToAvoid.length > 0
       ? params.aiResult.whatToAvoid
       : [
-          'Avoid clicking links or calling phone numbers listed inside unsolicited messages.',
+          'Avoid clicking links or calling numbers inside unsolicited messages.',
           'Avoid sharing OTPs, PINs, passwords, or remote-access codes.',
-          'Avoid making rushed payments under artificial deadlines.',
+          'Avoid sending money under urgency or prize claims.',
         ];
 
-  const recommendedActions =
-    params.aiResult.recommendedActions.length > 0
-      ? Array.from(new Set([...params.aiResult.recommendedActions, DEFAULT_SAFETY_ACTIONS[4]]))
-      : DEFAULT_SAFETY_ACTIONS;
+  const recommendedActions = Array.from(
+    new Set([
+      primarySafetyAction,
+      ...params.aiResult.recommendedActions,
+      ...DEFAULT_SAFETY_ACTIONS,
+    ])
+  ).slice(0, 6);
 
   return {
     analysisId: crypto.randomUUID(),
@@ -128,16 +181,20 @@ export function buildFinalRiskReport(params: {
     categoryName: params.categoryName,
     inputMethod: params.inputMethod,
     submittedPreview: params.submittedPreview.slice(0, 320),
+    submittedUrl: params.submittedUrl,
     extractedText: params.extractedText,
     ocrEngineUsed: params.ocrEngineUsed,
-    overallRiskLevel,
-    riskScore: combinedScore,
-    scoreDisclaimer:
-      'This is an estimated risk score combining available rule-based checks, AI analysis, and configured threat feeds — not a mathematical guarantee of safety or fraud.',
+    status,
+    threatName,
+    detectionReason,
+    primarySafetyAction,
+    detectedScamTypes,
+    unverifiedWebsiteWarning,
+    inconclusiveReason,
     detectedWarningSigns: warningSigns,
     serviceResults: services,
     explanation: {
-      summary: summaryExplanation,
+      summary: detectionReason,
       suspiciousParts,
       whatToAvoid,
     },

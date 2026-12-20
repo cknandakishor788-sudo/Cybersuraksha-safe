@@ -1,0 +1,137 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'notificationsEnabled', 'notificationPermission', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'maskedPhone',
+          'notificationsEnabled',
+          'fcmToken',
+          'notificationPermission',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.notificationsEnabled is bool
+        && data.notificationPermission is string
+        && data.notificationPermission in ['granted', 'denied', 'default', 'unsupported']
+        && isValidOptionalString(data, 'maskedPhone', 64)
+        && isValidOptionalString(data, 'fcmToken', 512)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserScanRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'scanType',
+          'status',
+          'threatName',
+          'reason',
+          'preview',
+          'recommendedAction',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'scanType',
+          'status',
+          'threatName',
+          'reason',
+          'preview',
+          'recommendedAction',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.scanType is string
+        && data.scanType in ['url', 'text', 'screenshot']
+        && data.status is string
+        && data.status in ['SAFE', 'WARNING', 'DANGEROUS', 'INCONCLUSIVE']
+        && data.threatName is string && data.threatName.size() >= 1 && data.threatName.size() <= 120
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+        && data.preview is string && data.preview.size() <= 240
+        && data.recommendedAction is string && data.recommendedAction.size() >= 1 && data.recommendedAction.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(docId)
+        && docId == 'profile'
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(docId)
+        && docId == 'profile'
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'maskedPhone',
+          'notificationsEnabled',
+          'fcmToken',
+          'notificationPermission',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+    }
+
+    match /users/{userId}/scans/{scanId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(scanId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(scanId)
+        && isValidUserScanRecord(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(scanId);
+    }
+  }
+}

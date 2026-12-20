@@ -187,8 +187,8 @@ export function createApiRouter(): express.Router {
         categoryId,
         categoryName,
         inputMethod: 'text',
-        riskLevel: report.overallRiskLevel,
-        riskScore: report.riskScore,
+        status: report.status,
+        threatName: report.threatName,
         servicesUsed: report.serviceResults.filter((s) => s.status === 'completed').map((s) => s.name),
       });
 
@@ -231,6 +231,7 @@ export function createApiRouter(): express.Router {
         categoryName,
         inputMethod: 'url',
         submittedPreview: targetUrl,
+        submittedUrl: targetUrl,
         ruleResult,
         aiResult,
         urlResult,
@@ -241,8 +242,8 @@ export function createApiRouter(): express.Router {
         categoryId,
         categoryName,
         inputMethod: 'url',
-        riskLevel: report.overallRiskLevel,
-        riskScore: report.riskScore,
+        status: report.status,
+        threatName: report.threatName,
         servicesUsed: report.serviceResults.filter((s) => s.status === 'completed').map((s) => s.name),
       });
 
@@ -282,34 +283,23 @@ export function createApiRouter(): express.Router {
         const category = categories.find((c) => c.id === categoryId);
         const categoryName = category?.name || 'Screenshot Threat Analysis';
 
-        const ocrResult = await extractTextFromScreenshot(file.buffer, file.mimetype);
-        const textToAnalyze = ocrResult.extractedText;
+        // Run OCR and visual AI analysis in parallel for faster scanning
+        const [ocrResult, initialAiResult] = await Promise.all([
+          extractTextFromScreenshot(file.buffer, file.mimetype),
+          analyzeWithAi({
+            content: '',
+            categoryName,
+            inputMethod: 'screenshot',
+            imageBuffer: file.buffer,
+            imageMimeType: file.mimetype,
+          }),
+        ]);
 
+        const textToAnalyze = ocrResult.extractedText;
         const ruleResult = runRuleDetection(textToAnalyze, categoryId);
         const extractedUrls = extractUrlsFromText(textToAnalyze);
 
-        const [aiResult, urlResult, intelResult] = await Promise.all([
-          textToAnalyze.length >= 6
-            ? analyzeWithAi({ content: textToAnalyze, categoryName, inputMethod: 'screenshot' })
-            : Promise.resolve({
-                available: false,
-                scamLikelihoodScore: 0,
-                isSuspicious: false,
-                tacticsDetected: [],
-                suspiciousParts: [],
-                plainExplanation: '',
-                whatToAvoid: [],
-                recommendedActions: [],
-                report: {
-                  id: 'ai_nlp',
-                  name: 'AI / NLP Threat Analysis',
-                  category: 'ai' as const,
-                  status: 'skipped' as const,
-                  sourceType: 'ai_model' as const,
-                  summary: 'Skipped AI text analysis because OCR did not extract enough readable text.',
-                  findings: ['Upload a clearer screenshot or paste the suspicious text directly.'],
-                },
-              }),
+        const [urlResult, intelResult] = await Promise.all([
           checkUrlReputation(extractedUrls),
           checkThreatIntelligence(extractedUrls),
         ]);
@@ -319,11 +309,12 @@ export function createApiRouter(): express.Router {
           categoryName,
           inputMethod: 'screenshot',
           submittedPreview: `Screenshot (${file.mimetype}, ${Math.round(file.size / 1024)} KB)`,
+          submittedUrl: extractedUrls[0],
           extractedText: textToAnalyze,
           ocrEngineUsed: ocrResult.engineUsed,
           ocrReport: ocrResult.report,
           ruleResult,
-          aiResult,
+          aiResult: initialAiResult,
           urlResult,
           intelResult,
         });
@@ -332,8 +323,8 @@ export function createApiRouter(): express.Router {
           categoryId,
           categoryName,
           inputMethod: 'screenshot',
-          riskLevel: report.overallRiskLevel,
-          riskScore: report.riskScore,
+          status: report.status,
+          threatName: report.threatName,
           servicesUsed: report.serviceResults.filter((s) => s.status === 'completed').map((s) => s.name),
         });
 

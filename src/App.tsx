@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CyberCategory,
   CyberExample,
@@ -7,8 +8,27 @@ import {
   PlatformStats,
   ThreatAnalysisReport,
 } from './types/cyber';
+import { auth } from './lib/firebase';
+import {
+  disableNotificationsForUser,
+  dispatchScanPushNotification,
+  enableNotificationsForUser,
+  getBrowserNotificationPermission,
+  loadUserNotificationSettings,
+  maskPhoneNumber,
+  NotificationSettingsState,
+  saveUserProfileOnSignIn,
+} from './lib/notifications';
+import {
+  deleteUserScanItem,
+  loadUserScanHistory,
+  SavedScanItem,
+  saveScanToUserHistory,
+} from './lib/scanHistory';
 import { NetworkBackground } from './components/NetworkBackground';
 import { AppPage, Navbar } from './components/Navbar';
+import { LoginPage } from './pages/LoginPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { HomePage } from './pages/HomePage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { ExamplePage } from './pages/ExamplePage';
@@ -19,18 +39,59 @@ import { AwarenessPage } from './pages/AwarenessPage';
 import { AdminPage } from './pages/AdminPage';
 
 export default function App() {
-  const [page, setPage] = useState<AppPage>('home');
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  const [page, setPage] = useState<AppPage>('dashboard');
   const [categories, setCategories] = useState<CyberCategory[]>([]);
   const [examples, setExamples] = useState<CyberExample[]>([]);
   const [stats, setStats] = useState<PlatformStats | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
+  const [notificationState, setNotificationState] = useState<NotificationSettingsState>({
+    enabled: false,
+    permission: getBrowserNotificationPermission(),
+    fcmTokenRegistered: false,
+  });
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [scanHistory, setScanHistory] = useState<SavedScanItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
   const [selectedCategory, setSelectedCategory] = useState<CyberCategory | null>(null);
-  const [preferredMethod, setPreferredMethod] = useState<InputMethod>('text');
+  const [preferredMethod, setPreferredMethod] = useState<InputMethod>('url');
   const [isScanning, setIsScanning] = useState(false);
-  const [scanMethod, setScanMethod] = useState<InputMethod>('text');
+  const [scanMethod, setScanMethod] = useState<InputMethod>('url');
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [report, setReport] = useState<ThreatAnalysisReport | null>(null);
+
+  // Firebase Auth Readiness Gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+      if (currentUser) {
+        const masked = maskPhoneNumber(currentUser.phoneNumber, currentUser.email);
+        setHistoryLoading(true);
+        try {
+          await saveUserProfileOnSignIn({ uid: currentUser.uid, maskedPhone: masked });
+          const [notif, history] = await Promise.all([
+            loadUserNotificationSettings(currentUser.uid),
+            loadUserScanHistory(currentUser.uid),
+          ]);
+          setNotificationState(notif);
+          setScanHistory(history);
+        } catch (err) {
+          console.error('User profile/history load failed:', err);
+        } finally {
+          setHistoryLoading(false);
+        }
+      } else {
+        setScanHistory([]);
+        setReport(null);
+      }
+    });
+    return unsubscribe;
+  }, []);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -52,14 +113,14 @@ export default function App() {
         setSelectedCategory((prev) => prev || fetchedCats[0]);
       }
     } catch {
-      // Errors handled gracefully by empty/fallback states
+      // handled with empty fallbacks
     } finally {
       setLoadingCatalog(false);
     }
   }, []);
 
   useEffect(() => {
-    loadInitialData();
+    void loadInitialData();
   }, [loadInitialData]);
 
   const navigateTo = (targetPage: AppPage, sectionId?: string) => {
@@ -75,6 +136,48 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    await signOut(auth);
+    setPage('dashboard');
+  };
+
+  const handleEnableNotifications = async () => {
+    if (!user) return;
+    setNotificationBusy(true);
+    try {
+      const next = await enableNotificationsForUser(user.uid);
+      setNotificationState(next);
+    } finally {
+      setNotificationBusy(false);
+    }
+  };
+
+  const handleDisableNotifications = async () => {
+    if (!user) return;
+    setNotificationBusy(true);
+    try {
+      const next = await disableNotificationsForUser(user.uid);
+      setNotificationState(next);
+    } finally {
+      setNotificationBusy(false);
+    }
+  };
+
+  const handleTestNotification = () => {
+    dispatchScanPushNotification({
+      enabled: notificationState.enabled,
+      status: 'SAFE',
+      scanType: 'url',
+      reason: 'Notifications are active on this device.',
+    });
+  };
+
+  const handleDeleteHistoryItem = async (scanId: string) => {
+    if (!user) return;
+    await deleteUserScanItem(user.uid, scanId);
+    setScanHistory((prev) => prev.filter((item) => item.id !== scanId));
+  };
+
   const activeCategory: CyberCategory = selectedCategory ||
     categories[0] || {
       id: 'phishing',
@@ -86,8 +189,7 @@ export default function App() {
       riskTag: 'Credential Theft',
     };
 
-  const activeExample =
-    examples.find((ex) => ex.categoryId === activeCategory.id) || null;
+  const activeExample = examples.find((ex) => ex.categoryId === activeCategory.id) || null;
 
   const handleStartAnalysis = async (payload: {
     method: InputMethod;
@@ -100,8 +202,6 @@ export default function App() {
     setScanMethod(payload.method);
     setIsScanning(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    const minAnimDelay = new Promise((resolve) => setTimeout(resolve, 2600));
 
     try {
       let response: Response;
@@ -127,7 +227,7 @@ export default function App() {
         });
       }
 
-      const [data] = await Promise.all([response.json(), minAnimDelay]);
+      const data = await response.json();
 
       if (!response.ok || !data.report) {
         setAnalysisError(data.error || 'Analysis failed. Please check your submission and try again.');
@@ -135,21 +235,57 @@ export default function App() {
         return;
       }
 
-      setReport(data.report);
+      const nextReport = data.report as ThreatAnalysisReport;
+      setReport(nextReport);
       setIsScanning(false);
       setPage('report');
-      loadInitialData();
+
+      // Send automatic mobile notification when permitted & enabled
+      dispatchScanPushNotification({
+        enabled: notificationState.enabled,
+        status: nextReport.status,
+        scanType: nextReport.inputMethod,
+        reason: nextReport.detectionReason,
+      });
+
+      // Persist per-user scan history in Firestore
+      if (user) {
+        void saveScanToUserHistory(user.uid, nextReport)
+          .then(() => loadUserScanHistory(user.uid))
+          .then((list) => setScanHistory(list))
+          .catch((err) => console.error('Failed saving scan history:', err));
+      }
+
+      void loadInitialData();
     } catch {
-      await minAnimDelay;
       setAnalysisError('Network error occurred while running threat analysis.');
       setIsScanning(false);
     }
   };
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#07111F] text-cyan-300">
+        <div className="text-sm font-medium">Loading Cyber Suraksha...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="relative min-h-screen bg-[#07111F] cyber-grid-bg text-slate-100">
+        <NetworkBackground />
+        <LoginPage />
+      </div>
+    );
+  }
+
+  const accountLabel = maskPhoneNumber(user.phoneNumber, user.email);
+
   return (
     <div className="relative min-h-screen flex flex-col bg-[#07111F] cyber-grid-bg text-slate-100">
       <NetworkBackground />
-      <Navbar activePage={page} onNavigate={navigateTo} />
+      <Navbar activePage={page} onNavigate={navigateTo} onLogout={() => void handleLogout()} />
 
       <main className="flex-1">
         {isScanning ? (
@@ -161,13 +297,37 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.16 }}
             >
+              {page === 'dashboard' && (
+                <DashboardPage
+                  accountLabel={accountLabel}
+                  notificationState={notificationState}
+                  notificationBusy={notificationBusy}
+                  scanHistory={scanHistory}
+                  historyLoading={historyLoading}
+                  onEnableNotifications={() => void handleEnableNotifications()}
+                  onDisableNotifications={() => void handleDisableNotifications()}
+                  onTestNotification={handleTestNotification}
+                  onOpenChecker={(method) => {
+                    setPreferredMethod(method);
+                    navigateTo('analyze');
+                  }}
+                  onDeleteHistoryItem={(id) => void handleDeleteHistoryItem(id)}
+                  onNavigate={navigateTo}
+                  onLogout={() => void handleLogout()}
+                />
+              )}
+
               {page === 'home' && (
                 <HomePage
                   stats={stats}
                   statsLoading={loadingCatalog}
                   onNavigate={navigateTo}
+                  onOpenChecker={(method) => {
+                    setPreferredMethod(method);
+                    navigateTo('analyze');
+                  }}
                 />
               )}
 
@@ -220,13 +380,13 @@ export default function App() {
                 <ReportPage
                   report={report}
                   onAnalyzeAnother={() => navigateTo('analyze')}
-                  onReturnHome={() => navigateTo('home')}
+                  onReturnHome={() => navigateTo('dashboard')}
                 />
               )}
 
               {page === 'awareness' && <AwarenessPage />}
 
-              {page === 'admin' && <AdminPage onDataChanged={loadInitialData} />}
+              {page === 'admin' && <AdminPage onDataChanged={() => void loadInitialData()} />}
             </motion.div>
           </AnimatePresence>
         )}
@@ -237,15 +397,15 @@ export default function App() {
           <div>
             <span className="font-display font-semibold text-slate-200">Cyber Suraksha</span>
             <span className="mx-2" aria-hidden="true">·</span>
-            <span>Cyber Crime Detection &amp; Awareness Platform</span>
+            <span>Instant Threat Detection &amp; Mobile Alerts</span>
           </div>
           <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"
-              onClick={() => navigateTo('categories')}
+              onClick={() => navigateTo('dashboard')}
               className="hover:text-cyan-300 cursor-pointer"
             >
-              Cyber Threats
+              Dashboard
             </button>
             <button
               type="button"

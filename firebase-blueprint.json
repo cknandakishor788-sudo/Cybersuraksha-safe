@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "User Private Profile",
+      "description": "Private user account data and notification settings isolated to the owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "maskedPhone": {
+          "type": "string",
+          "description": "Masked phone number or account label for display.",
+          "maxLength": 64
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether the user opted in to scan notifications."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Registered Firebase Cloud Messaging push token.",
+          "maxLength": 512
+        },
+        "notificationPermission": {
+          "type": "string",
+          "enum": ["granted", "denied", "default", "unsupported"],
+          "description": "Browser notification permission status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "notificationsEnabled", "notificationPermission", "createdAt", "updatedAt"]
+    },
+    "UserScanRecord": {
+      "title": "User Scan Record",
+      "description": "Per-user scan summary saved after each completed threat check (no risk percentages).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who ran the scan.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scanType": {
+          "type": "string",
+          "enum": ["url", "text", "screenshot"],
+          "description": "Checker mode used."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SAFE", "WARNING", "DANGEROUS", "INCONCLUSIVE"],
+          "description": "Strict threat classification status."
+        },
+        "threatName": {
+          "type": "string",
+          "description": "Primary detected threat label.",
+          "maxLength": 120
+        },
+        "reason": {
+          "type": "string",
+          "description": "Short explanation of why this result was returned.",
+          "maxLength": 500
+        },
+        "preview": {
+          "type": "string",
+          "description": "Short preview of checked link, message, or image metadata.",
+          "maxLength": 240
+        },
+        "recommendedAction": {
+          "type": "string",
+          "description": "Primary safety action recommended to the user.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "scanType", "status", "threatName", "reason", "preview", "recommendedAction", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only private profile containing masked phone label and FCM notification token."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/UserScanRecord" },
+      "description": "Owner-only recent scan history subcollection."
+    }
+  }
+}

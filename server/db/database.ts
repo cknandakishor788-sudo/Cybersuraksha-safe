@@ -10,7 +10,7 @@ import {
   InputMethod,
   PlatformStats,
   QuizQuestion,
-  RiskLevel,
+  ThreatStatus,
 } from '../../src/types/cyber';
 
 export interface AnonymizedScanRecord {
@@ -18,8 +18,8 @@ export interface AnonymizedScanRecord {
   categoryId: string;
   categoryName: string;
   inputMethod: InputMethod;
-  riskLevel: RiskLevel;
-  riskScore: number;
+  status: ThreatStatus;
+  threatName: string;
   servicesUsed: string[];
   analyzedAt: string;
 }
@@ -42,6 +42,16 @@ const LOCAL_DB_PATH = path.join(DATA_DIR, 'cyber_suraksha_db.json');
 let mongoClient: MongoClient | null = null;
 let mongoDb: Db | null = null;
 let databaseMode: 'mongodb' | 'local_file' = 'local_file';
+
+function normalizeLegacyStatus(raw: unknown): ThreatStatus {
+  if (raw === 'SAFE' || raw === 'WARNING' || raw === 'DANGEROUS' || raw === 'INCONCLUSIVE') {
+    return raw;
+  }
+  if (raw === 'HIGH RISK' || raw === 'UNSAFE') return 'DANGEROUS';
+  if (raw === 'MEDIUM RISK' || raw === 'SUSPICIOUS') return 'WARNING';
+  if (raw === 'LOW RISK') return 'SAFE';
+  return 'INCONCLUSIVE';
+}
 
 function readLocalStore(): LocalDbSchema {
   if (!fs.existsSync(DATA_DIR)) {
@@ -252,7 +262,7 @@ export async function recordAnonymizedScan(record: Omit<AnonymizedScanRecord, 'i
 
 export async function getPlatformStats(): Promise<PlatformStats> {
   const categories = await getCategories();
-  let logs: AnonymizedScanRecord[] = [];
+  let logs: Array<AnonymizedScanRecord & { riskLevel?: string }> = [];
   let totalAnalyses = 0;
 
   if (mongoDb) {
@@ -265,27 +275,29 @@ export async function getPlatformStats(): Promise<PlatformStats> {
     logs = store.scanLogs.slice(0, 100);
   }
 
-  const riskDistribution = { high: 0, medium: 0, low: 0, inconclusive: 0 };
-  for (const item of logs) {
-    if (item.riskLevel === 'HIGH RISK') riskDistribution.high += 1;
-    else if (item.riskLevel === 'MEDIUM RISK') riskDistribution.medium += 1;
-    else if (item.riskLevel === 'LOW RISK') riskDistribution.low += 1;
-    else riskDistribution.inconclusive += 1;
-  }
+  const statusDistribution = { safe: 0, warning: 0, dangerous: 0, inconclusive: 0 };
+  const normalizedScans = logs.map((l) => {
+    const st = normalizeLegacyStatus(l.status || l.riskLevel);
+    if (st === 'DANGEROUS') statusDistribution.dangerous += 1;
+    else if (st === 'WARNING') statusDistribution.warning += 1;
+    else if (st === 'SAFE') statusDistribution.safe += 1;
+    else statusDistribution.inconclusive += 1;
+    return {
+      id: l.id,
+      categoryName: l.categoryName,
+      inputMethod: l.inputMethod,
+      status: st,
+      threatName: l.threatName || (st === 'SAFE' ? 'No Threat Detected' : 'Security Check'),
+      analyzedAt: l.analyzedAt,
+    };
+  });
 
   return {
     totalAnalyses,
     supportedCategories: categories.length,
     integratedServices: 5,
-    riskDistribution,
-    recentAnonymizedScans: logs.slice(0, 12).map((l) => ({
-      id: l.id,
-      categoryName: l.categoryName,
-      inputMethod: l.inputMethod,
-      riskLevel: l.riskLevel,
-      riskScore: l.riskScore,
-      analyzedAt: l.analyzedAt,
-    })),
+    statusDistribution,
+    recentAnonymizedScans: normalizedScans.slice(0, 12),
     databaseMode,
   };
 }

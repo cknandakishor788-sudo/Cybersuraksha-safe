@@ -38,13 +38,12 @@ export function downloadReportPdf(report: ThreatAnalysisReport): void {
     y += 4;
   };
 
-  // Header Banner
   doc.setFillColor(7, 17, 31);
   doc.rect(0, 0, pageWidth, 86, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(0, 229, 255);
-  doc.text('CYBER SURAKSHA — THREAT ANALYSIS REPORT', margin, 38);
+  doc.text('CYBER SURAKSHA — SECURITY SCAN REPORT', margin, 38);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(203, 213, 225);
@@ -56,27 +55,25 @@ export function downloadReportPdf(report: ThreatAnalysisReport): void {
 
   y = 112;
 
-  addHeading('1. Assessment Overview');
-  addParagraph(`Category: ${report.categoryName}   |   Input Method: ${report.inputMethod.toUpperCase()}`);
-  addParagraph(`Overall Risk Level: ${report.overallRiskLevel}   |   Estimated Risk Score: ${report.riskScore} / 100`, 11, [15, 23, 42]);
-  addParagraph(report.scoreDisclaimer, 9, [100, 116, 139]);
+  addHeading('1. Result Summary');
+  addParagraph(`Status: ${report.status}   |   Threat Name: ${report.threatName}`, 11, [15, 23, 42]);
+  addParagraph(`Category: ${report.categoryName}   |   Check Type: ${report.inputMethod.toUpperCase()}`);
+  addParagraph(`Reason for Detection: ${report.detectionReason}`);
+  addParagraph(`Recommended Safety Action: ${report.primarySafetyAction}`, 10, [21, 128, 61]);
 
   if (report.extractedText) {
     addHeading('2. OCR Extracted Text');
     addParagraph(report.extractedText.slice(0, 1200));
   }
 
-  addHeading('3. Detected Warning Signs');
+  addHeading('3. Indicators & Warning Signs');
   if (report.detectedWarningSigns.length === 0) {
-    addParagraph('No specific scam warning signs were flagged.');
+    addParagraph('No warning signs were flagged.');
   } else {
     report.detectedWarningSigns.forEach((sign) => addParagraph(`• ${sign}`));
   }
 
-  addHeading('4. Plain-Language Explanation');
-  addParagraph(report.explanation.summary);
-
-  addHeading('5. Detection Service Breakdown');
+  addHeading('4. Security API Scan Details');
   report.serviceResults.forEach((srv) => {
     ensureSpace(40);
     doc.setFont('helvetica', 'bold');
@@ -87,7 +84,7 @@ export function downloadReportPdf(report: ThreatAnalysisReport): void {
     addParagraph(srv.summary, 9.5);
   });
 
-  addHeading('6. Recommended Safety Actions');
+  addHeading('5. Additional Safety Actions');
   report.recommendedActions.forEach((act) => addParagraph(`• ${act}`));
 
   addParagraph(

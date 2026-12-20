@@ -393,21 +393,21 @@ export function AdminPage({ onDataChanged }: AdminPageProps) {
                   </p>
                 </div>
                 <div className="cyber-glass rounded-xl p-5">
-                  <p className="text-xs text-slate-400">High Risk Flagged</p>
+                  <p className="text-xs text-slate-400">DANGEROUS</p>
                   <p className="mt-1 font-mono text-2xl font-bold text-rose-400 tabular-nums">
-                    {overview.stats.riskDistribution.high}
+                    {overview.stats.statusDistribution.dangerous}
                   </p>
                 </div>
                 <div className="cyber-glass rounded-xl p-5">
-                  <p className="text-xs text-slate-400">Medium Risk</p>
+                  <p className="text-xs text-slate-400">WARNING</p>
                   <p className="mt-1 font-mono text-2xl font-bold text-amber-300 tabular-nums">
-                    {overview.stats.riskDistribution.medium}
+                    {overview.stats.statusDistribution.warning}
                   </p>
                 </div>
                 <div className="cyber-glass rounded-xl p-5">
-                  <p className="text-xs text-slate-400">Low Risk / Inconclusive</p>
+                  <p className="text-xs text-slate-400">SAFE / INCONCLUSIVE</p>
                   <p className="mt-1 font-mono text-2xl font-bold text-emerald-300 tabular-nums">
-                    {overview.stats.riskDistribution.low + overview.stats.riskDistribution.inconclusive}
+                    {overview.stats.statusDistribution.safe + overview.stats.statusDistribution.inconclusive}
                   </p>
                 </div>
               </div>
@@ -474,8 +474,8 @@ export function AdminPage({ onDataChanged }: AdminPageProps) {
                         <tr className="border-b border-slate-800 text-slate-400">
                           <th className="py-2.5 pr-4">Category</th>
                           <th className="py-2.5 pr-4">Method</th>
-                          <th className="py-2.5 pr-4">Verdict</th>
-                          <th className="py-2.5 pr-4 text-right">Score</th>
+                          <th className="py-2.5 pr-4">Status</th>
+                          <th className="py-2.5 pr-4">Threat</th>
                           <th className="py-2.5 text-right">Time</th>
                         </tr>
                       </thead>
@@ -486,10 +486,8 @@ export function AdminPage({ onDataChanged }: AdminPageProps) {
                             <td className="py-2.5 pr-4 uppercase font-mono text-slate-400">
                               {row.inputMethod}
                             </td>
-                            <td className="py-2.5 pr-4">{row.riskLevel}</td>
-                            <td className="py-2.5 pr-4 text-right font-mono tabular-nums">
-                              {row.riskScore}
-                            </td>
+                            <td className="py-2.5 pr-4 font-semibold">{row.status}</td>
+                            <td className="py-2.5 pr-4 text-slate-300">{row.threatName}</td>
                             <td className="py-2.5 text-right font-mono text-slate-400 tabular-nums">
                               {new Date(row.analyzedAt).toLocaleTimeString()}
                             </td>

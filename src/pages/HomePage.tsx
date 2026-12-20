@@ -4,27 +4,65 @@ import {
   Brain,
   FileText,
   Globe,
+  ImagePlus,
+  Link2,
+  MessageSquareText,
   ScanText,
   Shield,
   ShieldAlert,
 } from 'lucide-react';
-import { PlatformStats } from '../types/cyber';
+import { InputMethod, PlatformStats } from '../types/cyber';
 import { CyberShieldHero } from '../components/CyberShieldHero';
 import { AppPage } from '../components/Navbar';
+import { SafeLinkAiButton } from '../components/SafeLinkAiButton';
 
 interface HomePageProps {
   stats: PlatformStats | null;
   statsLoading: boolean;
   onNavigate: (page: AppPage, sectionId?: string) => void;
+  onOpenChecker: (method: InputMethod) => void;
 }
 
-export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
+export function HomePage({ stats, statsLoading, onNavigate, onOpenChecker }: HomePageProps) {
+  const quickCheckers: Array<{
+    method: InputMethod;
+    title: string;
+    description: string;
+    cta: string;
+    icon: typeof Link2;
+  }> = [
+    {
+      method: 'url',
+      title: 'Link Safety Checker',
+      description:
+        'Paste any website URL to check Google Safe Browsing, VirusTotal reputation, phishing domains, and fake login indicators without opening the link.',
+      cta: 'Check a Link',
+      icon: Link2,
+    },
+    {
+      method: 'text',
+      title: 'Message Safety Checker',
+      description:
+        'Paste SMS, WhatsApp, or email text to detect fake job offers, lottery scams, banking fraud, OTP/UPI traps, phishing, and fake customer care.',
+      cta: 'Check a Message',
+      icon: MessageSquareText,
+    },
+    {
+      method: 'screenshot',
+      title: 'Image Safety Checker',
+      description:
+        'Upload JPG, JPEG, or PNG screenshots. OCR extracts text while AI inspects the image for phishing links, fake payment requests, and fraud claims.',
+      cta: 'Check an Image',
+      icon: ImagePlus,
+    },
+  ];
+
   const capabilities = [
     {
       number: '01',
       title: 'AI-Assisted Threat Analysis',
       description:
-        'Contextual natural-language evaluation inspects urgency, impersonation, and manipulation tactics inside suspicious messages.',
+        'Contextual natural-language evaluation inspects urgency, impersonation, and manipulation tactics inside suspicious messages and screenshots.',
       icon: Brain,
     },
     {
@@ -52,7 +90,7 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
       number: '05',
       title: 'Easy-to-Understand Reports',
       description:
-        'Clear risk scores from 0–100, highlighted warning signs, honest service statuses, and actionable safety next steps with PDF export.',
+        'Clear SAFE, SUSPICIOUS, UNSAFE, or INCONCLUSIVE verdicts, risk scores from 0–100, honest API statuses, and PDF report export.',
       icon: FileText,
     },
   ];
@@ -60,23 +98,23 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
   const workflowSteps = [
     {
       step: '01',
-      title: 'Select Suspected Cybercrime',
-      body: 'Choose from 10 everyday fraud categories including phishing, OTP scams, UPI collect traps, and fake bank alerts.',
+      title: 'Choose Checker or Category',
+      body: 'Jump straight into the Link, Message, or Image Safety Checker—or browse 10 everyday cybercrime categories first.',
     },
     {
       step: '02',
-      title: 'Compare With Realistic Example',
-      body: 'Inspect a labeled fictional educational simulation to recognize common psychological pressure and red flags.',
+      title: 'Submit Link, Text, or Image',
+      body: 'Upload a PNG/JPG screenshot for OCR, paste suspicious text, or enter a website URL safely without visiting it.',
     },
     {
       step: '03',
-      title: 'Submit Screenshot, Text, or Link',
-      body: 'Upload a PNG/JPG screenshot for OCR, paste message text, or submit a suspicious URL safely without visiting it.',
+      title: 'Multi-Engine Verification',
+      body: 'Runs Google Safe Browsing, VirusTotal URL/domain checks, OCR extraction, Gemini AI analysis, and local scam rules.',
     },
     {
       step: '04',
-      title: 'Review Transparent Security Report',
-      body: 'See exact findings from rule checks, AI analysis, and configured threat feeds along with clear recommended actions.',
+      title: 'Review Transparent Verdict',
+      body: 'See SAFE, SUSPICIOUS, UNSAFE, or INCONCLUSIVE with clear reasons, scam types, and actionable next steps.',
     },
   ];
 
@@ -92,7 +130,7 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
             className="lg:col-span-7"
           >
             <p className="mb-4 text-sm font-medium tracking-wide text-cyan-300">
-              AI-Powered Cyber Crime Detection &amp; Awareness Platform
+              AI-Based Link, Message &amp; Image Safety Checker
             </p>
             <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-[3.5rem] [text-wrap:balance]">
               YOUR DIGITAL WORLD.{' '}
@@ -101,22 +139,23 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
               </span>
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Detect. Analyze. Protect. Identify cyber threats before they become your next victim.
+              Detect. Analyze. Protect. Verify suspicious links, messages, and screenshots before they become your next cyber threat.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
-                onClick={() => onNavigate('analyze')}
+                onClick={() => onOpenChecker('url')}
                 className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-6 py-3.5 text-sm font-semibold text-[#07111F] transition-all hover:bg-cyan-300 hover:shadow-[0_0_26px_rgba(0,229,255,0.38)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Analyze a Threat
                 <ArrowRight className="h-4 w-4" />
               </button>
+              <SafeLinkAiButton variant="secondary" />
               <button
                 type="button"
                 onClick={() => onNavigate('categories')}
-                className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-[#0D1B2A]/80 px-6 py-3.5 text-sm font-semibold text-cyan-200 transition-all hover:border-cyan-300 hover:bg-cyan-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/30 bg-[#0D1B2A]/80 px-5 py-3 text-sm font-semibold text-cyan-200 transition-all hover:border-cyan-300 hover:bg-cyan-400/10 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Explore Cyber Threats
               </button>
@@ -133,13 +172,45 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
           </motion.div>
         </div>
 
+        {/* DIRECT SAFETY CHECKER LAUNCHERS */}
+        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-3">
+          {quickCheckers.map((checker) => {
+            const Icon = checker.icon;
+            return (
+              <motion.button
+                key={checker.method}
+                type="button"
+                whileHover={{ y: -3 }}
+                onClick={() => onOpenChecker(checker.method)}
+                className="cyber-glass group flex h-full flex-col justify-between rounded-2xl p-6 text-left transition-all hover:border-cyan-400/55 hover:shadow-[0_0_24px_rgba(0,229,255,0.14)] cursor-pointer"
+              >
+                <div>
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-400/10 text-cyan-300">
+                    <Icon className="h-6 w-6" />
+                  </div>
+                  <h2 className="mt-5 font-display text-xl font-semibold text-white">
+                    {checker.title}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                    {checker.description}
+                  </p>
+                </div>
+                <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-cyan-300 group-hover:text-cyan-200">
+                  {checker.cta}
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </motion.button>
+            );
+          })}
+        </div>
+
         {/* REAL PLATFORM STATISTICS STRIP */}
-        <div className="mt-14 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="cyber-glass rounded-xl p-6">
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="cyber-glass-subtle rounded-xl p-5">
             <p className="text-xs font-medium text-slate-400">
               Cyber Threats Analyzed by Application
             </p>
-            <p className="mt-2 font-mono text-3xl font-bold text-cyan-300 tabular-nums">
+            <p className="mt-1.5 font-mono text-3xl font-bold text-cyan-300 tabular-nums">
               {statsLoading ? '—' : stats?.totalAnalyses ?? 0}
             </p>
             <p className="mt-1 text-xs text-slate-400">
@@ -147,11 +218,11 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
             </p>
           </div>
 
-          <div className="cyber-glass rounded-xl p-6">
+          <div className="cyber-glass-subtle rounded-xl p-5">
             <p className="text-xs font-medium text-slate-400">
               Supported Threat Categories
             </p>
-            <p className="mt-2 font-mono text-3xl font-bold text-white tabular-nums">
+            <p className="mt-1.5 font-mono text-3xl font-bold text-white tabular-nums">
               {statsLoading ? '—' : stats?.supportedCategories ?? 10}
             </p>
             <p className="mt-1 text-xs text-slate-400">
@@ -159,15 +230,15 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
             </p>
           </div>
 
-          <div className="cyber-glass rounded-xl p-6">
+          <div className="cyber-glass-subtle rounded-xl p-5">
             <p className="text-xs font-medium text-slate-400">
               Detection Services Integrated
             </p>
-            <p className="mt-2 font-mono text-3xl font-bold text-violet-300 tabular-nums">
+            <p className="mt-1.5 font-mono text-3xl font-bold text-violet-300 tabular-nums">
               {statsLoading ? '—' : stats?.integratedServices ?? 5}
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              OCR, AI NLP, URL reputation, domain intel &amp; rules
+              OCR, AI NLP, Safe Browsing, VirusTotal &amp; rules
             </p>
           </div>
         </div>
@@ -266,11 +337,10 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
                   Cyber Suraksha combines deterministic pattern rules, OCR screenshot text extraction,
-                  server-side AI analysis, and URL threat intelligence—while always distinguishing
-                  between real API verdicts and local checks. If you suspect active financial cyber
-                  fraud in India, dial <strong className="font-mono text-cyan-300">1930</strong> immediately
-                  or file a complaint on the official portal{' '}
-                  <strong className="text-white">cybercrime.gov.in</strong>.
+                  server-side AI analysis, Google Safe Browsing, and VirusTotal—while never displaying
+                  a false SAFE result when an external API is unavailable. If you suspect active financial
+                  cyber fraud in India, dial <strong className="font-mono text-cyan-300">1930</strong> immediately
+                  or file a complaint on <strong className="text-white">cybercrime.gov.in</strong>.
                 </p>
               </div>
               <div className="flex flex-col gap-3 lg:col-span-4">
@@ -281,13 +351,7 @@ export function HomePage({ stats, statsLoading, onNavigate }: HomePageProps) {
                 >
                   Open Cyber Awareness Center
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('analyze')}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-[#07111F] transition-colors hover:bg-cyan-300 cursor-pointer"
-                >
-                  Start Threat Analysis
-                </button>
+                <SafeLinkAiButton variant="primary" />
               </div>
             </div>
           </div>

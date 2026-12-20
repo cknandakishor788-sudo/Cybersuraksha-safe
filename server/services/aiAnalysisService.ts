@@ -4,8 +4,9 @@ import { InputMethod, ServiceReport } from '../../src/types/cyber';
 
 export interface AiAnalysisOutput {
   available: boolean;
-  scamLikelihoodScore: number;
-  isSuspicious: boolean;
+  verdict: 'SAFE' | 'WARNING' | 'DANGEROUS' | 'INCONCLUSIVE';
+  threatName: string;
+  detectedScamTypes: string[];
   tacticsDetected: string[];
   suspiciousParts: string[];
   plainExplanation: string;
@@ -14,20 +15,23 @@ export interface AiAnalysisOutput {
   report: ServiceReport;
 }
 
-const AI_TIMEOUT_MS = 18000;
+const AI_TIMEOUT_MS = 12000;
 
 export async function analyzeWithAi(params: {
   content: string;
   categoryName: string;
   inputMethod: InputMethod;
+  imageBuffer?: Buffer;
+  imageMimeType?: string;
 }): Promise<AiAnalysisOutput> {
   const start = Date.now();
 
   if (!env.geminiApiKey || env.geminiApiKey === 'MY_GEMINI_API_KEY') {
     return {
       available: false,
-      scamLikelihoodScore: 0,
-      isSuspicious: false,
+      verdict: 'INCONCLUSIVE',
+      threatName: 'AI Check Unavailable',
+      detectedScamTypes: [],
       tacticsDetected: [],
       suspiciousParts: [],
       plainExplanation: '',
@@ -35,13 +39,13 @@ export async function analyzeWithAi(params: {
       recommendedActions: [],
       report: {
         id: 'ai_nlp',
-        name: 'AI / NLP Threat Analysis',
+        name: 'AI Threat Analysis',
         category: 'ai',
         status: 'unavailable',
         sourceType: 'ai_model',
         latencyMs: Date.now() - start,
-        summary: 'AI NLP analysis unavailable because GEMINI_API_KEY is not configured on the server.',
-        findings: ['Configure GEMINI_API_KEY in server secrets to enable contextual AI scam intent analysis.'],
+        summary: 'AI analysis unavailable because GEMINI_API_KEY is not configured.',
+        findings: ['Configure GEMINI_API_KEY in server secrets to enable AI threat detection.'],
         errorMessage: 'GEMINI_API_KEY missing or unconfigured',
       },
     };
@@ -53,21 +57,36 @@ export async function analyzeWithAi(params: {
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
 
-    const prompt = [
-      `Selected Cybercrime Category: ${params.categoryName}`,
-      `Submission Type: ${params.inputMethod}`,
-      'Content to evaluate:',
-      '---',
-      params.content.slice(0, 4000),
-      '---',
-      'Analyze this content objectively for cybercrime indicators (scam intent, urgency, impersonation, OTP/PIN solicitation, financial deception, or deceptive URL patterns). Do not exaggerate benign messages, and clearly explain why any part is risky or inconclusive.',
+    const textPrompt = [
+      `Selected Category: ${params.categoryName}`,
+      `Scan Mode: ${params.inputMethod}`,
+      'Check explicitly for: Fake job offers, Lottery scams, Banking fraud, OTP scams, UPI payment scams, Phishing / fake login pages, Fake customer-care messages, Suspicious payment requests, and Malicious domains.',
+      params.content.trim()
+        ? `\nSubmitted Content:\n---\n${params.content.slice(0, 4000)}\n---`
+        : '\nInspect the attached screenshot visually for fraud, phishing, fake payment requests, or scam messages.',
+      'Strict rules: NEVER return percentages. Output verdict as strictly one of SAFE (no observable threat indicators), WARNING (any suspicious cue or uncertain intent), or DANGEROUS (clear overt scam/phishing/fraud attack). Even a small suspicious indicator MUST be WARNING.',
     ].join('\n');
+
+    const inputContent =
+      params.imageBuffer && params.imageMimeType
+        ? [
+            {
+              type: 'image' as const,
+              mime_type: params.imageMimeType,
+              data: params.imageBuffer.toString('base64'),
+            },
+            {
+              type: 'text' as const,
+              text: textPrompt,
+            },
+          ]
+        : textPrompt;
 
     const callPromise = ai.interactions.create({
       model: 'gemini-4-hydrogen',
       system_instruction:
-        'You are a cybersecurity awareness analyst for Cyber Suraksha. Provide objective, beginner-friendly JSON assessments. Never claim absolute certainty; explain observable indicators accurately.',
-      input: prompt,
+        'You are a strict cybersecurity threat analyst for Cyber Suraksha. Never output risk percentages or numeric scores. Return only SAFE, WARNING, or DANGEROUS based strictly on observable evidence.',
+      input: inputContent,
       generation_config: { thinking_level: 'low' },
       store: false,
       response_format: {
@@ -76,24 +95,30 @@ export async function analyzeWithAi(params: {
         schema: {
           type: 'object',
           properties: {
-            scamLikelihoodScore: {
-              type: 'integer',
-              description: 'Estimated risk score from 0 to 100 based strictly on observable threat indicators.',
+            verdict: {
+              type: 'string',
+              enum: ['SAFE', 'WARNING', 'DANGEROUS'],
+              description: 'Strict classification with no percentages.',
             },
-            isSuspicious: { type: 'boolean' },
+            threatName: {
+              type: 'string',
+              description: 'Short threat label such as "OTP Scam", "Fake Job Offer", "Phishing Website", or "No Known Threat".',
+            },
+            detectedScamTypes: {
+              type: 'array',
+              items: { type: 'string' },
+            },
             tacticsDetected: {
               type: 'array',
               items: { type: 'string' },
-              description: 'Short labels of psychological or technical tactics observed.',
             },
             suspiciousParts: {
               type: 'array',
               items: { type: 'string' },
-              description: 'Specific phrases, links, or demands from the content that raise concern.',
             },
             plainExplanation: {
               type: 'string',
-              description: 'Clear 2-3 sentence explanation written for a non-technical user.',
+              description: 'Clear 1-2 sentence explanation with no percentages.',
             },
             whatToAvoid: {
               type: 'array',
@@ -105,8 +130,9 @@ export async function analyzeWithAi(params: {
             },
           },
           required: [
-            'scamLikelihoodScore',
-            'isSuspicious',
+            'verdict',
+            'threatName',
+            'detectedScamTypes',
             'tacticsDetected',
             'suspiciousParts',
             'plainExplanation',
@@ -118,18 +144,17 @@ export async function analyzeWithAi(params: {
     });
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('AI analysis request timed out')), AI_TIMEOUT_MS)
+      setTimeout(() => reject(new Error('AI analysis timed out')), AI_TIMEOUT_MS)
     );
 
     const interaction = await Promise.race([callPromise, timeoutPromise]);
     const rawJson = interaction.output_text?.trim();
-    if (!rawJson) {
-      throw new Error('Empty JSON output returned by AI model');
-    }
+    if (!rawJson) throw new Error('Empty AI response');
 
     const parsed = JSON.parse(rawJson) as {
-      scamLikelihoodScore: number;
-      isSuspicious: boolean;
+      verdict: 'SAFE' | 'WARNING' | 'DANGEROUS';
+      threatName: string;
+      detectedScamTypes: string[];
       tacticsDetected: string[];
       suspiciousParts: string[];
       plainExplanation: string;
@@ -137,39 +162,50 @@ export async function analyzeWithAi(params: {
       recommendedActions: string[];
     };
 
-    const boundedScore = Math.max(0, Math.min(100, Math.round(Number(parsed.scamLikelihoodScore) || 0)));
+    const verdict =
+      parsed.verdict === 'DANGEROUS' || parsed.verdict === 'WARNING' || parsed.verdict === 'SAFE'
+        ? parsed.verdict
+        : 'INCONCLUSIVE';
+    const scamTypes = Array.isArray(parsed.detectedScamTypes) ? parsed.detectedScamTypes.filter(Boolean).slice(0, 6) : [];
+    const tactics = Array.isArray(parsed.tacticsDetected) ? parsed.tacticsDetected.filter(Boolean).slice(0, 6) : [];
+
+    // Enforce strict policy: if any tactic or scam type exists, never leave verdict as SAFE
+    const strictVerdict =
+      verdict === 'SAFE' && (scamTypes.length > 0 || tactics.length > 0) ? 'WARNING' : verdict;
 
     return {
       available: true,
-      scamLikelihoodScore: boundedScore,
-      isSuspicious: Boolean(parsed.isSuspicious),
-      tacticsDetected: Array.isArray(parsed.tacticsDetected) ? parsed.tacticsDetected.slice(0, 6) : [],
+      verdict: strictVerdict,
+      threatName: String(parsed.threatName || (strictVerdict === 'SAFE' ? 'No Known Threat' : 'Suspicious Content')).slice(0, 120),
+      detectedScamTypes: scamTypes,
+      tacticsDetected: tactics,
       suspiciousParts: Array.isArray(parsed.suspiciousParts) ? parsed.suspiciousParts.slice(0, 6) : [],
       plainExplanation: String(parsed.plainExplanation || ''),
       whatToAvoid: Array.isArray(parsed.whatToAvoid) ? parsed.whatToAvoid.slice(0, 5) : [],
       recommendedActions: Array.isArray(parsed.recommendedActions) ? parsed.recommendedActions.slice(0, 5) : [],
       report: {
         id: 'ai_nlp',
-        name: 'AI / NLP Threat Analysis',
+        name: params.imageBuffer ? 'AI Image & Text Analysis' : 'AI Text Analysis',
         category: 'ai',
         status: 'completed',
         sourceType: 'ai_model',
         latencyMs: Date.now() - start,
-        summary: parsed.isSuspicious
-          ? `AI detected ${parsed.tacticsDetected?.length || 1} social-engineering or threat indicator(s).`
-          : 'AI found limited or no overt scam manipulation in the submitted text.',
+        summary:
+          strictVerdict === 'SAFE'
+            ? 'AI review found no suspicious indicators or fraud tactics.'
+            : `AI classified content as ${strictVerdict}: ${parsed.threatName || 'Suspicious indicator found'}.`,
         findings:
-          parsed.tacticsDetected?.length > 0
-            ? parsed.tacticsDetected
-            : ['Contextual semantic review completed without high-risk manipulation signals.'],
+          tactics.length > 0
+            ? tactics
+            : ['Semantic review completed without overt scam indicators.'],
       },
     };
   } catch (err) {
-    const message = (err as Error).message || 'AI request failed';
     return {
       available: false,
-      scamLikelihoodScore: 0,
-      isSuspicious: false,
+      verdict: 'INCONCLUSIVE',
+      threatName: 'AI Scan Incomplete',
+      detectedScamTypes: [],
       tacticsDetected: [],
       suspiciousParts: [],
       plainExplanation: '',
@@ -177,14 +213,14 @@ export async function analyzeWithAi(params: {
       recommendedActions: [],
       report: {
         id: 'ai_nlp',
-        name: 'AI / NLP Threat Analysis',
+        name: params.imageBuffer ? 'AI Image & Text Analysis' : 'AI Text Analysis',
         category: 'ai',
         status: 'error',
         sourceType: 'ai_model',
         latencyMs: Date.now() - start,
-        summary: 'AI analysis service encountered an error; rule-based results remain active.',
-        findings: ['Upstream AI analysis did not complete; relying on deterministic rule checks.'],
-        errorMessage: message,
+        summary: 'AI analysis timed out or failed; result cannot be marked SAFE.',
+        findings: ['Could not complete AI threat analysis within timeout window.'],
+        errorMessage: (err as Error).message,
       },
     };
   }

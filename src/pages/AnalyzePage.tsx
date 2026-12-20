@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CyberCategory, CyberExample, InputMethod } from '../types/cyber';
+import { SafeLinkAiButton } from '../components/SafeLinkAiButton';
 
 interface AnalyzePageProps {
   categories: CyberCategory[];
@@ -142,6 +143,13 @@ export function AnalyzePage({
       ? urlInput.trim()
       : 'No URL entered yet';
 
+  const checkerTitle =
+    method === 'url'
+      ? 'LINK SAFETY CHECKER'
+      : method === 'screenshot'
+      ? 'IMAGE SAFETY CHECKER'
+      : 'MESSAGE SAFETY CHECKER';
+
   return (
     <div className="relative z-10 mx-auto max-w-[1100px] px-4 py-10 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -151,7 +159,7 @@ export function AnalyzePage({
           className="inline-flex items-center gap-2 text-sm font-medium text-slate-300 hover:text-cyan-300 cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
-          Change Threat Category
+          Browse Threat Categories
         </button>
 
         <div className="flex items-center gap-2">
@@ -186,35 +194,35 @@ export function AnalyzePage({
           Category: {selectedCategory.name}
         </p>
         <h1 className="mt-2 font-display text-3xl font-bold text-white sm:text-4xl">
-          SUBMIT YOUR SUSPICIOUS CONTENT
+          {checkerTitle}
         </h1>
         <p className="mt-2 text-sm text-slate-300 sm:text-base">
-          Choose how you want to inspect the suspected threat. Never submit your own passwords,
-          PINs, or personal banking credentials.
+          Choose a safety checker below. Submitted links are never opened automatically, and API
+          unavailability is reported honestly rather than showing a false SAFE verdict.
         </p>
 
         {/* Input Method Tabs */}
         <div
           role="tablist"
-          aria-label="Threat submission input method"
+          aria-label="Safety checker mode"
           className="mt-8 grid grid-cols-1 gap-2 rounded-xl border border-slate-800 bg-[#0D1B2A]/90 p-1.5 sm:grid-cols-3"
         >
           <button
             type="button"
             role="tab"
-            aria-selected={method === 'screenshot'}
+            aria-selected={method === 'url'}
             onClick={() => {
               setLocalError(null);
-              setMethod('screenshot');
+              setMethod('url');
             }}
             className={`flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              method === 'screenshot'
+              method === 'url'
                 ? 'bg-cyan-400 text-[#07111F] shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
             }`}
           >
-            <ImagePlus className="h-4 w-4" />
-            Option A · Screenshot Upload
+            <Link2 className="h-4 w-4" />
+            Link Safety Checker
           </button>
 
           <button
@@ -232,41 +240,105 @@ export function AnalyzePage({
             }`}
           >
             <MessageSquareText className="h-4 w-4" />
-            Option B · Paste Text
+            Message Safety Checker
           </button>
 
           <button
             type="button"
             role="tab"
-            aria-selected={method === 'url'}
+            aria-selected={method === 'screenshot'}
             onClick={() => {
               setLocalError(null);
-              setMethod('url');
+              setMethod('screenshot');
             }}
             className={`flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              method === 'url'
+              method === 'screenshot'
                 ? 'bg-cyan-400 text-[#07111F] shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
             }`}
           >
-            <Link2 className="h-4 w-4" />
-            Option C · Submit URL
+            <ImagePlus className="h-4 w-4" />
+            Image Safety Checker
           </button>
         </div>
 
         {/* Active Submission Workspace */}
         <div className="cyber-glass mt-6 rounded-2xl p-6 sm:p-8">
-          {method === 'screenshot' && (
+          {method === 'url' && (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-xl font-semibold text-white">
-                    Upload Message or Payment Screenshot
+                    Paste Website URL to Inspect
                   </h2>
                   <p className="mt-1 text-xs text-slate-400">
-                    Accepts PNG, JPG, and JPEG up to 5 MB. Processed in memory only and never stored on disk.
+                    Checked against Google Safe Browsing, VirusTotal, AI phishing cues, and local domain rules. Never opened automatically.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="rounded-lg border border-cyan-400/30 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 cursor-pointer"
+                >
+                  Load Simulated Phishing URL
+                </button>
+              </div>
+
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                maxLength={2048}
+                placeholder="https://example-suspicious-link.xyz/verify"
+                className="mt-4 w-full rounded-xl border border-slate-700 bg-[#07111F]/90 px-4 py-3.5 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {method === 'text' && (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-white">
+                    Paste Suspicious SMS, WhatsApp, or Email
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Screens for fake job offers, lottery scams, banking fraud, OTP/UPI scams, phishing, and fake customer-care messages.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="rounded-lg border border-cyan-400/30 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 cursor-pointer"
+                >
+                  Load Fictional Simulation Text
+                </button>
+              </div>
+
+              <textarea
+                rows={7}
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                maxLength={5000}
+                placeholder="Paste your suspicious SMS, WhatsApp message, email or other suspicious content here..."
+                className="mt-4 w-full rounded-xl border border-slate-700 bg-[#07111F]/90 p-4 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+              <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+                <span>Do not paste your own passwords, OTPs, or banking PINs</span>
+                <span className="font-mono tabular-nums">{textInput.length} / 5000</span>
+              </div>
+            </div>
+          )}
+
+          {method === 'screenshot' && (
+            <div>
+              <div>
+                <h2 className="font-display text-xl font-semibold text-white">
+                  Upload Screenshot or Image
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Accepts JPG, JPEG, and PNG up to 5 MB. OCR extracts text while AI inspects the image visually in memory only.
+                </p>
               </div>
 
               <input
@@ -285,10 +357,10 @@ export function AnalyzePage({
                 >
                   <ImagePlus className="h-10 w-10 text-cyan-300" />
                   <p className="mt-3 text-sm font-semibold text-white">
-                    Click to select a screenshot (PNG, JPG, JPEG)
+                    Click to select a screenshot (JPG, JPEG, PNG)
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Text will be extracted via OCR before threat scanning
+                    Extracts text with OCR and runs AI threat analysis
                   </p>
                 </button>
               ) : (
@@ -328,72 +400,6 @@ export function AnalyzePage({
             </div>
           )}
 
-          {method === 'text' && (
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-white">
-                    Paste Suspicious Message Text
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Do not include your own passwords, OTPs, or banking PINs.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLoadSample}
-                  className="rounded-lg border border-cyan-400/30 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 cursor-pointer"
-                >
-                  Load Fictional Simulation Text
-                </button>
-              </div>
-
-              <textarea
-                rows={7}
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                maxLength={5000}
-                placeholder="Paste your suspicious SMS, WhatsApp message, email or other suspicious content here..."
-                className="mt-4 w-full rounded-xl border border-slate-700 bg-[#07111F]/90 p-4 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-              <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
-                <span>Supports English, transliterated text, and embedded links</span>
-                <span className="font-mono tabular-nums">{textInput.length} / 5000</span>
-              </div>
-            </div>
-          )}
-
-          {method === 'url' && (
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-white">
-                    Submit Suspicious Website Link
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Links are never opened automatically and private network addresses are blocked.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLoadSample}
-                  className="rounded-lg border border-cyan-400/30 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 cursor-pointer"
-                >
-                  Load Simulated Phishing URL
-                </button>
-              </div>
-
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                maxLength={2048}
-                placeholder="https://example-suspicious-link.xyz/verify"
-                className="mt-4 w-full rounded-xl border border-slate-700 bg-[#07111F]/90 px-4 py-3.5 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-            </div>
-          )}
-
           {(localError || errorMessage) && (
             <div
               role="alert"
@@ -412,8 +418,10 @@ export function AnalyzePage({
                 <p className="mt-0.5 font-semibold text-white">{selectedCategory.name}</p>
               </div>
               <div>
-                <span className="text-slate-400">Submission Mode</span>
-                <p className="mt-0.5 font-semibold text-cyan-300 capitalize">{method}</p>
+                <span className="text-slate-400">Checker Mode</span>
+                <p className="mt-0.5 font-semibold text-cyan-300">
+                  {method === 'url' ? 'Link Safety' : method === 'screenshot' ? 'Image Safety' : 'Message Safety'}
+                </p>
               </div>
               <div>
                 <span className="text-slate-400">Content Summary</span>
@@ -428,7 +436,8 @@ export function AnalyzePage({
             </div>
           </div>
 
-          <div className="mt-6 flex justify-end">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <SafeLinkAiButton variant="secondary" />
             <button
               type="button"
               onClick={handleSubmit}

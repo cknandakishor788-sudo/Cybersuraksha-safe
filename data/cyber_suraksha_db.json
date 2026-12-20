@@ -359,6 +359,66 @@
       "categoryId": "otp-fraud",
       "categoryName": "OTP Fraud",
       "inputMethod": "text",
+      "status": "DANGEROUS",
+      "threatName": "OTP Scam",
+      "servicesUsed": [
+        "Rule-Based Cybersecurity Engine"
+      ],
+      "id": "992d0a0e-d9d9-412a-8d96-b95f3fbb0840",
+      "analyzedAt": "2026-12-20T03:22:45.052Z"
+    },
+    {
+      "categoryId": "otp-fraud",
+      "categoryName": "OTP Fraud",
+      "inputMethod": "text",
+      "status": "DANGEROUS",
+      "threatName": "AI Scan Incomplete",
+      "servicesUsed": [
+        "Rule-Based Cybersecurity Engine"
+      ],
+      "id": "39ab0bf9-9012-4618-96f9-71e9a8cd67d0",
+      "analyzedAt": "2026-12-20T03:22:11.767Z"
+    },
+    {
+      "categoryId": "malicious-links",
+      "categoryName": "Malicious Links and Websites",
+      "inputMethod": "url",
+      "status": "INCONCLUSIVE",
+      "threatName": "Verification Incomplete",
+      "servicesUsed": [
+        "Rule-Based Cybersecurity Engine"
+      ],
+      "id": "7d1e3a66-dc6e-40fc-a28d-a65286e07777",
+      "analyzedAt": "2026-12-20T03:21:59.736Z"
+    },
+    {
+      "categoryId": "job-scams",
+      "categoryName": "Job and Employment Scams",
+      "inputMethod": "text",
+      "riskLevel": "HIGH RISK",
+      "riskScore": 100,
+      "servicesUsed": [
+        "Rule-Based Cybersecurity Engine"
+      ],
+      "id": "f04e60bc-c342-4fab-931b-87a809d1f2ed",
+      "analyzedAt": "2026-12-20T03:10:00.012Z"
+    },
+    {
+      "categoryId": "malicious-links",
+      "categoryName": "Malicious Links and Websites",
+      "inputMethod": "url",
+      "riskLevel": "INCONCLUSIVE",
+      "riskScore": 0,
+      "servicesUsed": [
+        "Rule-Based Cybersecurity Engine"
+      ],
+      "id": "e3768b33-7272-43bf-93bf-04e849c54f32",
+      "analyzedAt": "2026-12-20T03:09:39.980Z"
+    },
+    {
+      "categoryId": "otp-fraud",
+      "categoryName": "OTP Fraud",
+      "inputMethod": "text",
       "riskLevel": "HIGH RISK",
       "riskScore": 86,
       "servicesUsed": [

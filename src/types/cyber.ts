@@ -1,6 +1,6 @@
 export type InputMethod = 'screenshot' | 'text' | 'url';
 
-export type RiskLevel = 'HIGH RISK' | 'MEDIUM RISK' | 'LOW RISK' | 'INCONCLUSIVE';
+export type ThreatStatus = 'SAFE' | 'WARNING' | 'DANGEROUS' | 'INCONCLUSIVE';
 
 export type ServiceStatus = 'completed' | 'unavailable' | 'skipped' | 'error';
 
@@ -44,11 +44,16 @@ export interface ThreatAnalysisReport {
   categoryName: string;
   inputMethod: InputMethod;
   submittedPreview: string;
+  submittedUrl?: string;
   extractedText?: string;
   ocrEngineUsed?: string;
-  overallRiskLevel: RiskLevel;
-  riskScore: number;
-  scoreDisclaimer: string;
+  status: ThreatStatus;
+  threatName: string;
+  detectionReason: string;
+  primarySafetyAction: string;
+  detectedScamTypes: string[];
+  unverifiedWebsiteWarning?: string;
+  inconclusiveReason?: string;
   detectedWarningSigns: string[];
   serviceResults: ServiceReport[];
   explanation: {
@@ -63,18 +68,18 @@ export interface PlatformStats {
   totalAnalyses: number;
   supportedCategories: number;
   integratedServices: number;
-  riskDistribution: {
-    high: number;
-    medium: number;
-    low: number;
+  statusDistribution: {
+    safe: number;
+    warning: number;
+    dangerous: number;
     inconclusive: number;
   };
   recentAnonymizedScans: Array<{
     id: string;
     categoryName: string;
     inputMethod: InputMethod;
-    riskLevel: RiskLevel;
-    riskScore: number;
+    status: ThreatStatus;
+    threatName: string;
     analyzedAt: string;
   }>;
   databaseMode: 'mongodb' | 'local_file';
